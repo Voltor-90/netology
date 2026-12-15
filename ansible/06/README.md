@@ -50,7 +50,3 @@ ansible-galaxy collection build
 ```
 
 Исходный код collection находится в каталоге `my_own_namespace/yandex_cloud_elk/`.
-
-## Необязательная часть
-
-Необязательный модуль управления виртуальными машинами Yandex Cloud и установка Observability-стека в эту работу не включались.
