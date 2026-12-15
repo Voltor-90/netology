@@ -1,0 +1,8 @@
+---
+- name: Проверка роли из collection
+  hosts: all
+  gather_facts: false
+  roles:
+    - role: my_own_namespace.yandex_cloud_elk.write_text_file
+      text_file_path: /tmp/ansible-module-role-homework.txt
+      text_file_content: "Проверка роли собственной collection."

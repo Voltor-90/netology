@@ -1,0 +1,5 @@
+---
+collections:
+  - name: my_own_namespace.yandex_cloud_elk
+    source: ./my_own_namespace-yandex_cloud_elk-1.0.0.tar.gz
+    type: file

@@ -1,0 +1,8 @@
+---
+galaxy_info:
+  role_name: write_text_file
+  author: Netology student
+  description: Creates a text file using the collection's custom module.
+  license: GPL-3.0-or-later
+  min_ansible_version: '2.9'
+dependencies: []
