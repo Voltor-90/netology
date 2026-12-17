@@ -1,0 +1,6 @@
+# Separate clone of the example-teamcity fork; it is managed and pushed as its own Git repository.
+/example-teamcity/
+
+# Maven credentials and the TeamCity export archive contain secrets; never commit them.
+/teamcity/settings.xml
+/projectSettings.zip
