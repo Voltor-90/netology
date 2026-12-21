@@ -1,0 +1,11 @@
+groups:
+  - name: node-exporter-host
+    rules:
+      - alert: NodeHighCPUUsage
+        expr: 100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{job="nodeexporter",mode="idle"}[5m]))) > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CPU usage is above 80% on {{ $labels.instance }}"
+          description: "Average CPU usage has stayed above 80% for five minutes. Current value: {{ $value | printf \"%.1f\" }}%."

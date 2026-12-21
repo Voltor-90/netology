@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: Netology monitoring
+    orgId: 1
+    folder: Netology
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /var/lib/grafana/dashboards
