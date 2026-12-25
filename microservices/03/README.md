@@ -63,3 +63,102 @@
 | UI с настраиваемыми панелями | Дашборды Grafana, редактируются в браузере и хранятся в git |
 
 Альтернатива, если объёмы метрик большие или нужен один лёгкий бинарник вместо связки, — VictoriaMetrics: она совместима с Prometheus-экспортерами и PromQL, но при текущих требованиях связка Prometheus + Grafana проще в освоении и распространённее.
+
+## Задача 4 * (необязательная). Логи
+
+Стенд API Gateway из задачи 3 занятия «Микросервисы: принципы» (`../02`) дополнен сбором логов: Vector читает stdout всех контейнеров, отправляет записи в Elasticsearch, Kibana открыта на `http://localhost:8081`. Запуск:
+
+```bash
+cd /media/sf_/netology/microservices/03/task4-logs
+docker compose -p netology-microservices-03-logs up -d
+```
+
+Что добавлено к API Gateway:
+
+- **elasticsearch** — Elasticsearch 7.17, один узел (`discovery.type=single-node`), включена аутентификация (`ELASTIC_PASSWORD=qwerty123456`), индекс `vector-YYYY.MM.DD`.
+- **createadmin** — одноразовый контейнер: после старта Elasticsearch создаёт пользователя `admin` с паролем `qwerty123456` и ролью `superuser` (в Elasticsearch по умолчанию нет пользователя `admin`, а по условию задачи вход в Kibana должен быть под ним).
+- **kibana** — Kibana 7.17, подключена к Elasticsearch, порт `8081` на хосте.
+- **vector** — Vector 0.43 (`timberio/vector`), читает логи Docker через смонтированный `/var/run/docker.sock` (source `docker_logs`), поэтому приложениям не нужно ничего менять — они пишут в stdout, как обычно.
+
+Конфигурация Vector ([`task4-logs/vector/vector.yaml`](task4-logs/vector/vector.yaml)):
+
+- source `docker_logs` забирает stdout/stderr всех контейнеров;
+- transform `prepare` копирует `timestamp` в `@timestamp` (поле времени, которое Kibana использует для оси времени), превращает карту Docker-меток `label` в строку JSON `labels` и отбрасывает логи самих Elasticsearch, Kibana, Vector и createadmin, чтобы не засорять индекс;
+- sink `elasticsearch` пишет в `vector-%Y.%m.%d` с basic-аутентификацией, batch-режимом и дисковым буфером (`buffer.type: disk`) — если Elasticsearch недоступен, Vector сохраняет события на диск и досылает их позже, а не теряет.
+
+Проверка: после генерации запросов к шлюзу (токен, регистрация, `/user`, загрузка и скачивание картинки) в индексе появляются записи всех сервисов, включая `gateway`, `security`, `uploader` и `storage`:
+
+```
+$ docker exec netology-microservices-03-logs-elasticsearch-1 curl -s -u elastic:qwerty123456 \
+    'http://localhost:9200/vector-*/_search?size=0' -H 'Content-Type: application/json' \
+    -d '{"aggs":{"c":{"terms":{"field":"container_name.keyword"}}}}'
+{"hits":{"total":{"value":26},"relation":"eq"},"aggregations":{"c":{"buckets":[
+  {"key":"netology-microservices-03-logs-security-1","doc_count":12},
+  {"key":"netology-microservices-03-logs-gateway-1","doc_count":10},
+  {"key":"netology-microservices-03-logs-uploader-1","doc_count":4}]}}}
+```
+
+В Kibana (`http://localhost:8081`, логин `admin`, пароль `qwerty123456`) создан индекс-паттерн `vector-*` с полем времени `@timestamp`, в Discover видны логи сервисов:
+
+![Kibana Discover с логами сервисов](task4-logs/screenshots/01-kibana-discover.png)
+
+Остановить стенд:
+
+```bash
+docker compose -p netology-microservices-03-logs down
+```
+
+## Задача 5 * (необязательная). Мониторинг
+
+Тот же API Gateway дополнен Prometheus и Grafana. Сервисы уже отдают метрики: `security` и `uploader` — по `/metrics` (библиотеки `prometheus-flask-exporter` и `express-prometheus-middleware` заложены в исходники из задания), MinIO — по `/minio/v2/metrics/cluster` (в compose для `storage` включён `MINIO_PROMETHEUS_AUTH_TYPE: public`, чтобы Prometheus читал метрики без токена). Запуск:
+
+```bash
+cd /media/sf_/netology/microservices/03/task5-monitoring
+docker compose -p netology-microservices-03-monitoring up -d
+```
+
+Что добавлено:
+
+- **prometheus** — скрапит три цели каждые 5 секунд ([`task5-monitoring/prometheus/prometheus.yml`](task5-monitoring/prometheus/prometheus.yml)): `security:3000/metrics`, `uploader:3000/metrics`, `storage:9000/minio/v2/metrics/cluster`. TSDB с retention 7 дней, UI доступен только с хоста на `127.0.0.1:9090`.
+- **grafana** — Grafana 10.4, админ `admin` / `qwerty123456`, порт `8081`. Datasource Prometheus и дашборд подключаются провижинингом из файлов ([`task5-monitoring/grafana/provisioning`](task5-monitoring/grafana/provisioning)), поэтому настраивать вручную ничего не нужно.
+
+Все цели в статусе `up`:
+
+```
+$ curl -s http://127.0.0.1:9090/api/v1/targets
+security up http://security:3000/metrics
+storage  up http://storage:9000/minio/v2/metrics/cluster
+uploader up http://uploader:3000/metrics
+```
+
+Дашборд **«API Gateway: распределение запросов по сервисам»** ([`task5-monitoring/grafana/dashboards/api-gateway-requests.json`](task5-monitoring/grafana/dashboards/api-gateway-requests.json)):
+
+| Панель | Запрос PromQL |
+|---|---|
+| Запросы по сервисам (запросов/с) | `sum by (app_name) (rate(http_request_duration_seconds_count{app_name=~"security\|uploader"}[$__rate_interval]))` |
+| Доля запросов по сервисам за период | `sum by (app_name) (increase(http_request_duration_seconds_count{app_name=~"security\|uploader"}[$__range]))` |
+| Запросы по путям | `sum by (path) (rate(http_request_duration_seconds_count{app_name="security"}[$__rate_interval]))` и `sum by (route) (rate(http_request_duration_seconds_count{app_name="uploader"}[$__rate_interval]))` |
+| Средняя длительность запросов | `sum by (app_name) (rate(http_request_duration_seconds_sum[...])) / sum by (app_name) (rate(http_request_duration_seconds_count[...]))` |
+| Всего запросов за период | `sum by (app_name) (increase(http_request_duration_seconds_count{app_name=~"security\|uploader"}[$__range]))` |
+| Цели Prometheus в статусе up | `sum by (job) (up{job=~"security\|uploader\|storage"})` |
+
+Обе службы отдают метрики запросов в одном формате с общей меткой `app_name` (`security` / `uploader`), поэтому распределение строится одним запросом с группировкой по сервисам. Разница в метке пути: у `security` это `path`, у `uploader` — `route`, поэтому панель «Запросы по путям» состоит из двух запросов.
+
+Проверка на реальном трафике: после 40 итераций запросов к шлюзу (`/token`, `/user`, `/images/...`, `/upload`) Prometheus отдаёт:
+
+```
+{'app_name': 'security'}  206  (increase за 15m)
+{'app_name': 'uploader'}  41   (increase за 15m)
+```
+
+Дашборд в Grafana (`http://localhost:8081`, логин `admin`, пароль `qwerty123456`):
+
+![Дашборд Grafana с распределением запросов по сервисам](task5-monitoring/screenshots/01-grafana-dashboard.png)
+
+Примечание: оба стенда (задачи 4 и 5) публикуют порт `80` для шлюза и `8081` для Kibana/Grafana, поэтому запускать их нужно по очереди — предварительно остановив другой (`docker compose -p ... stop`).
+
+Остановить стенд:
+
+```bash
+docker compose -p netology-microservices-03-monitoring down
+```

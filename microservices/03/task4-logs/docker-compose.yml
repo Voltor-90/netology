@@ -1,0 +1,137 @@
+services:
+  storage:
+    image: bitnamilegacy/minio:latest
+    user: root
+    entrypoint: ["/opt/bitnami/minio/bin/minio"]
+    command: server /data --console-address ":9001"
+    restart: unless-stopped
+    expose:
+      - 9000
+      - 9001
+    environment:
+      MINIO_ROOT_USER: ${Storage_AccessKey:-storage}
+      MINIO_ROOT_PASSWORD: ${Storage_Secret:-qwerty123456}
+    volumes:
+      - data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  createbuckets:
+    image: bitnamilegacy/minio:latest
+    depends_on:
+      storage:
+        condition: service_healthy
+    restart: "no"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        MC=/opt/bitnami/minio-client/bin/mc
+        $$MC alias set storage http://storage:9000 ${Storage_AccessKey:-storage} ${Storage_Secret:-qwerty123456} &&
+        $$MC mb --ignore-existing storage/${Storage_Bucket:-images} &&
+        $$MC anonymous set download storage/${Storage_Bucket:-images}
+
+  security:
+    build: ../../02/security
+    restart: unless-stopped
+    expose:
+      - 3000
+    environment:
+      PORT: 3000
+
+  uploader:
+    build: ../../02/uploader
+    restart: unless-stopped
+    depends_on:
+      storage:
+        condition: service_healthy
+      createbuckets:
+        condition: service_completed_successfully
+    expose:
+      - 3000
+    environment:
+      PORT: 3000
+      S3_HOST: storage
+      S3_PORT: 9000
+      S3_ACCESS_KEY: ${Storage_AccessKey:-storage}
+      S3_ACCESS_SECRET: ${Storage_Secret:-qwerty123456}
+      S3_BUCKET: ${Storage_Bucket:-images}
+
+  gateway:
+    image: nginx:alpine
+    restart: unless-stopped
+    depends_on:
+      - storage
+      - uploader
+      - security
+    volumes:
+      - ../../02/gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "80:8080"
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:7.17.24
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "true"
+      ELASTIC_PASSWORD: qwerty123456
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -u elastic:qwerty123456 http://localhost:9200/_cluster/health | grep -q '\"status\"' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+
+  createadmin:
+    image: docker.elastic.co/elasticsearch/elasticsearch:7.17.24
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    restart: "no"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        curl -fsS -u elastic:qwerty123456 -X POST "http://elasticsearch:9200/_security/user/admin" \
+          -H 'Content-Type: application/json' \
+          -d '{"password":"qwerty123456","roles":["superuser"],"full_name":"admin"}'
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:7.17.24
+    restart: unless-stopped
+    group_add:
+      - "995"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      ELASTICSEARCH_USERNAME: elastic
+      ELASTICSEARCH_PASSWORD: qwerty123456
+      NODE_OPTIONS: "--max-old-space-size=512"
+    volumes:
+      - ./kibana/kibana.yml:/usr/share/kibana/config/kibana.yml:ro
+    ports:
+      - "8081:5601"
+
+  vector:
+    image: timberio/vector:0.43.1-alpine
+    restart: unless-stopped
+    depends_on:
+      - elasticsearch
+      - createadmin
+    volumes:
+      - ./vector/vector.yaml:/etc/vector/vector.yaml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    command: ["--config", "/etc/vector/vector.yaml"]
+
+volumes:
+  data:
+  es_data:

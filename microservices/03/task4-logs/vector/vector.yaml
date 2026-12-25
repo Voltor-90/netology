@@ -1,0 +1,43 @@
+sources:
+  docker_logs:
+    type: docker_logs
+    docker_host: /var/run/docker.sock
+
+transforms:
+  prepare:
+    type: remap
+    inputs:
+      - docker_logs
+    source: |
+      .@timestamp = .timestamp
+      if exists(.label) {
+        .labels = encode_json(.label)
+        del(.label)
+      }
+      if is_string(.container_name) {
+        if match(string!(.container_name), r'^netology-microservices-03-logs-(elasticsearch|kibana|vector|createadmin)-1$') {
+          abort
+        }
+      }
+
+sinks:
+  elasticsearch:
+    type: elasticsearch
+    inputs:
+      - prepare
+    api_version: v7
+    endpoints:
+      - http://elasticsearch:9200
+    auth:
+      strategy: basic
+      user: elastic
+      password: qwerty123456
+    mode: bulk
+    bulk:
+      index: "vector-%Y.%m.%d"
+    batch:
+      max_bytes: 1048576
+      timeout_secs: 5
+    buffer:
+      type: disk
+      max_size: 268435488
