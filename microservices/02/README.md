@@ -133,6 +133,8 @@ $ docker compose -p netology-microservices-02 exec -T storage sh -c 'mc alias se
 - [`security/src/server.py`](security/src/server.py), [`security/Dockerfile`](security/Dockerfile), [`security/requirements.txt`](security/requirements.txt) — сервис безопасности с регистрацией, логином и валидацией токена.
 - [`uploader/src/server.js`](uploader/src/server.js), [`uploader/Dockerfile`](uploader/Dockerfile), [`uploader/package.json`](uploader/package.json) — приём изображения и загрузка в MinIO.
 - [`.env`](.env) — имя бакета и учётные данные MinIO для локального запуска.
+- [`scripts/test-gateway.sh`](scripts/test-gateway.sh) — запуск стенда и полная проверка шлюза (токен, регистрация, 401 без токена, загрузка и скачивание картинки).
+- [`scripts/check-storage.sh`](scripts/check-storage.sh) — логи создания бакета и список объектов в `images`.
 
 Остановить стенд:
 
