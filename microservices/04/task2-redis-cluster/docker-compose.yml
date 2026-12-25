@@ -1,0 +1,68 @@
+# Стенд к задаче 2: Redis Cluster из трёх шард с репликами.
+# Размещение как на схеме задания:
+#   VM1: Shard 1 (vm1-a) + Replica 2 (vm1-b)
+#   VM2: Shard 2 (vm2-a) + Replica 3 (vm2-b)
+#   VM3: Shard 3 (vm3-a) + Replica 1 (vm3-b)
+# Контейнеры vmX-* имитируют узлы одной ВМ, общая сеть docker заменяет
+# сеть между ВМ. Реплика каждой шарды живёт на чужой ВМ, поэтому падение
+# одной ВМ не теряет данные шарды.
+
+x-redis: &redis
+  image: redis:7-alpine
+  restart: unless-stopped
+  command:
+    - redis-server
+    - --port
+    - "6379"
+    - --cluster-enabled
+    - "yes"
+    - --cluster-config-file
+    - nodes.conf
+    - --cluster-node-timeout
+    - "5000"
+    - --appendonly
+    - "yes"
+  networks:
+    - redis-cluster
+  healthcheck:
+    test: ["CMD", "redis-cli", "ping"]
+    interval: 3s
+    timeout: 2s
+    retries: 20
+
+services:
+  vm1-a:
+    <<: *redis
+    volumes:
+      - vm1-a:/data
+  vm1-b:
+    <<: *redis
+    volumes:
+      - vm1-b:/data
+  vm2-a:
+    <<: *redis
+    volumes:
+      - vm2-a:/data
+  vm2-b:
+    <<: *redis
+    volumes:
+      - vm2-b:/data
+  vm3-a:
+    <<: *redis
+    volumes:
+      - vm3-a:/data
+  vm3-b:
+    <<: *redis
+    volumes:
+      - vm3-b:/data
+
+networks:
+  redis-cluster:
+
+volumes:
+  vm1-a:
+  vm1-b:
+  vm2-a:
+  vm2-b:
+  vm3-a:
+  vm3-b:
