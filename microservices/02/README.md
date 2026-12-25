@@ -116,13 +116,19 @@ $ curl -s -w ' %{http_code}\n' -X POST -H "Authorization: Bearer $TOKEN" -H 'Con
 {"error":"Failed to detect file mime type"} 400
 ```
 
-В MinIO оба загруженных файла лежат в бакете `images`, что подтверждается листингом через `mc`:
+Все проверки собраны в скрипт `scripts/test-gateway.sh`; его вывод:
+
+![Вывод scripts/test-gateway.sh](screenshots/01-gateway-test.png)
+
+В MinIO оба загруженных файла лежат в бакете `images`, что подтверждается листингом через `mc` (скрипт `scripts/check-storage.sh`):
 
 ```
 $ docker compose -p netology-microservices-02 exec -T storage sh -c 'mc alias set s http://localhost:9000 storage qwerty123456 >/dev/null && mc ls --recursive s/images'
 [2026-12-25 11:06:25 UTC] 108KiB STANDARD 7e56165c-454d-44b5-a792-17436e70c71c.png
 [2026-12-25 11:06:29 UTC] 108KiB STANDARD fd06ceaf-2f60-4519-a98a-df5bad7d45db.png
 ```
+
+![Вывод scripts/check-storage.sh](screenshots/02-storage-check.png)
 
 В учебном задании получение файла показано без заголовка `Authorization`, но в описании маршрута `GET /v1/user/{image}` требуется проверка токена, поэтому в конфигурации она включена. Для продакшена шлюзу не хватает только терминации HTTPS: в конфигурацию добавляется `listen 443 ssl` с сертификатами, и HTTP-порт перенаправляется на HTTPS.
 
